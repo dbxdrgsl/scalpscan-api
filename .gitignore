@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.coverage
+
+# Virtual environments
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+
+# Local environment
+.env
+
+# Artifacts and generated data
+artifacts/*
+!artifacts/.gitkeep
+*.pt
+*.pth
+*.ckpt
+*.parquet
+*.csv
+*.jsonl
+*.log
+
+# Local notebooks and caches
+.ipynb_checkpoints/
+notebooks/
+cache/
+
+# OS files
+Thumbs.db
+Desktop.ini

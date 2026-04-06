@@ -1,0 +1,12 @@
+{
+  "default_top_k": 5,
+  "max_recommendations": 5,
+  "concern_weights": {
+    "micro_flaking": 2.0,
+    "excess_sebum": 3.0,
+    "interfollicular_erythema": 3.0,
+    "follicular_pustules": 3.5,
+    "dandruff": 3.0,
+    "hair_loss": 2.5
+  }
+}

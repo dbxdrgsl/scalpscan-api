@@ -1,0 +1,11 @@
+{
+  "data_root": "D:\\유형별 두피 이미지",
+  "catalog_path": "D:\\유형별 두피 이미지\\notino-hair-llm-100-2026-03-25T10-13-29-359Z.json",
+  "manifest_output": "artifacts\\manifest\\manifest.csv",
+  "summary_output": "artifacts\\manifest\\summary.json",
+  "split_ratios": {
+    "train": 0.8,
+    "validation": 0.1,
+    "test": 0.1
+  }
+}
