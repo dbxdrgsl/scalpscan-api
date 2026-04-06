@@ -28,6 +28,15 @@ artifacts/*
 *.csv
 *.jsonl
 *.log
+!runtime_assets/
+!runtime_assets/README.md
+!runtime_assets/catalog/
+!runtime_assets/catalog/notino_products.json
+!runtime_assets/model/
+!runtime_assets/model/model.pt
+!runtime_assets/model/config.json
+!runtime_assets/model/metrics.json
+!runtime_assets/model/training.json
 
 # Local notebooks and caches
 .ipynb_checkpoints/

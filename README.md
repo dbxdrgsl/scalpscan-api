@@ -8,7 +8,7 @@ ScalpScan API is the backend-first repository for the ScalpScan startup. It owns
 - a FastAPI service for analysis and recommendation
 - a product catalog loader and rules-first recommendation engine
 
-The raw dataset stays outside Git and is referenced through environment variables.
+The raw dataset stays outside Git and is referenced through environment variables when needed.
 
 ## Canonical targets
 
@@ -38,7 +38,8 @@ scalpscan-api/
   configs/           # default runtime and training config
   docs/              # API and policy docs
   scripts/           # CLI entrypoints
-  artifacts/         # runtime artifacts, kept out of Git
+  runtime_assets/    # tracked deploy-time model + catalog bundle
+  artifacts/         # local artifacts, kept out of Git
 ```
 
 ## Quickstart
@@ -65,19 +66,52 @@ python .\scripts\build_manifest.py
 python .\scripts\train_model.py --manifest .\artifacts\manifest\manifest.csv --artifact-dir .\artifacts\models\scalp6_v1
 ```
 
-5. Start the API:
+5. Refresh the tracked runtime bundle used for deploys:
 
 ```powershell
-uvicorn apps.api.app.main:app --reload
+python .\scripts\prepare_runtime_assets.py
 ```
+
+6. Start the API:
+
+```powershell
+python -m uvicorn apps.api.app.main:app --reload
+```
+
+## Runtime assets
+
+Production deploys do not need the raw Korean dataset `유형별 두피 이미지` = `scalp images by category/type`.
+
+The checked-in runtime bundle lives in `runtime_assets/` and contains:
+
+- `runtime_assets/model/` for the exported model artifact
+- `runtime_assets/catalog/notino_products.json` for the product catalog used by the recommender
+
+Refresh those files after retraining with:
+
+```powershell
+python .\scripts\prepare_runtime_assets.py
+```
+
+## GitHub auto-deploy
+
+This repo is prepared for Render-based GitHub auto-deploys.
+
+- Push to `main`
+- Render rebuilds the FastAPI backend automatically
+- Point `api.myhairscan.com` to the Render service
+- Keep `myhairscan.com` as the frontend that calls this API over HTTPS
+
+See [docs/deployment.md](docs/deployment.md) for the exact setup.
 
 ## Runtime environment
 
 The default local assumptions are:
 
 - `SCALPSCAN_DATA_ROOT=D:\유형별 두피 이미지`
-- `SCALPSCAN_CATALOG_PATH=D:\유형별 두피 이미지\notino-hair-llm-100-2026-03-25T10-13-29-359Z.json`
-- `SCALPSCAN_MODEL_DIR=artifacts\models\latest`
+- `SCALPSCAN_CATALOG_PATH=runtime_assets\catalog\notino_products.json`
+- `SCALPSCAN_MODEL_DIR=runtime_assets\model`
+- `SCALPSCAN_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,https://myhairscan.com,https://www.myhairscan.com`
 
 ## Notes
 

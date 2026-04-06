@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: scalpscan-api
+    runtime: python
+    plan: free
+    autoDeploy: true
+    buildCommand: pip install -e .
+    startCommand: python -m uvicorn apps.api.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /v1/health
+    envVars:
+      - key: SCALPSCAN_MODEL_DIR
+        value: runtime_assets/model
+      - key: SCALPSCAN_CATALOG_PATH
+        value: runtime_assets/catalog/notino_products.json
+      - key: SCALPSCAN_ALLOWED_ORIGINS
+        value: https://myhairscan.com,https://www.myhairscan.com,http://localhost:3000,http://127.0.0.1:3000
+      - key: SCALPSCAN_LOW_CONFIDENCE_THRESHOLD
+        value: "0.55"
+      - key: SCALPSCAN_TOP_K_PRODUCTS
+        value: "5"
