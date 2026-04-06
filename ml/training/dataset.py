@@ -60,6 +60,8 @@ class ScalpManifestDataset(Dataset):
                 sample_key = f"{image_zip_path}::{image_name}"
                 if sample_key not in self._reported_bad_samples:
                     self._reported_bad_samples.add(sample_key)
-                    print(f"Skipping unreadable sample: {sample_key} ({exc})")
+                    safe_sample_key = sample_key.encode("ascii", "backslashreplace").decode("ascii")
+                    safe_exc = str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                    print(f"Skipping unreadable sample: {safe_sample_key} ({safe_exc})")
 
         raise RuntimeError("Unable to load a valid image sample after multiple attempts.") from last_error
