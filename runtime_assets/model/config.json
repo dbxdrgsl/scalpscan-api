@@ -1,0 +1,30 @@
+{
+  "image_size": 128,
+  "base_channels": 32,
+  "dropout": 0.2,
+  "num_classes": 4,
+  "targets": [
+    "micro_flaking",
+    "excess_sebum",
+    "interfollicular_erythema",
+    "follicular_pustules",
+    "dandruff",
+    "hair_loss"
+  ],
+  "manifest_path": "artifacts\\manifest\\manifest.csv",
+  "training": {
+    "manifest_path": "artifacts\\manifest\\manifest.csv",
+    "artifact_dir": "artifacts\\models\\scalp6_v1_gpu_ep1",
+    "image_size": 128,
+    "batch_size": 64,
+    "epochs": 1,
+    "learning_rate": 0.0003,
+    "weight_decay": 0.0001,
+    "base_channels": 32,
+    "dropout": 0.2,
+    "num_workers": 0,
+    "device": "cuda",
+    "checkpoint_every_epoch": true,
+    "resume": true
+  }
+}
