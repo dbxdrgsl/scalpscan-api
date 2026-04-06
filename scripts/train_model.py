@@ -20,6 +20,7 @@ def main() -> None:
     parser.add_argument("--image-size", type=int, default=224)
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--device", type=str, default=None)
+    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
 
     metrics = train_model(
@@ -31,6 +32,7 @@ def main() -> None:
             image_size=args.image_size,
             num_workers=args.num_workers,
             device=args.device or ("cuda" if __import__("torch").cuda.is_available() else "cpu"),
+            resume=args.resume,
         )
     )
     print("Validation metrics:", metrics)
