@@ -29,6 +29,7 @@ class ScalpPredictor:
     def __init__(self, artifact_dir: Path, low_confidence_threshold: float = 0.55) -> None:
         self.artifact_dir = artifact_dir
         self.low_confidence_threshold = low_confidence_threshold
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model = None
         self.config: dict[str, Any] = {}
         self.metrics: dict[str, Any] = {}
@@ -43,7 +44,7 @@ class ScalpPredictor:
             self.config = {}
             self.metrics = {}
             return
-        self.model, self.config, self.metrics = load_artifact(self.artifact_dir)
+        self.model, self.config, self.metrics = load_artifact(self.artifact_dir, device=self.device)
         self.available = True
 
     def predict(self, image_bytes: bytes) -> PredictionResult:
@@ -52,7 +53,7 @@ class ScalpPredictor:
 
         image = Image.open(BytesIO(image_bytes)).convert("RGB")
         image_size = int(self.config.get("image_size", 224))
-        tensor = image_to_tensor(image, image_size=image_size).unsqueeze(0)
+        tensor = image_to_tensor(image, image_size=image_size).unsqueeze(0).to(self.device)
 
         with torch.inference_mode():
             outputs = self.model(tensor)

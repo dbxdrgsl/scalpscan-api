@@ -35,7 +35,10 @@ def save_artifact(
     (artifact_dir / "metrics.json").write_text(json.dumps(metrics or {}, indent=2), encoding="utf-8")
 
 
-def load_artifact(artifact_dir: Path) -> tuple[SixHeadOrdinalNet, dict[str, Any], dict[str, Any]]:
+def load_artifact(
+    artifact_dir: Path,
+    device: str | torch.device = "cpu",
+) -> tuple[SixHeadOrdinalNet, dict[str, Any], dict[str, Any]]:
     config_path = artifact_dir / "config.json"
     model_path = artifact_dir / "model.pt"
     metrics_path = artifact_dir / "metrics.json"
@@ -48,8 +51,9 @@ def load_artifact(artifact_dir: Path) -> tuple[SixHeadOrdinalNet, dict[str, Any]
         num_classes=int(config.get("num_classes", 4)),
     )
     model = SixHeadOrdinalNet(model_config)
-    state_dict = torch.load(model_path, map_location="cpu")
+    state_dict = torch.load(model_path, map_location=device)
     model.load_state_dict(state_dict)
+    model.to(device)
     model.eval()
     metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.exists() else {}
     return model, config, metrics

@@ -25,20 +25,30 @@ class TrainConfig:
     weight_decay: float = 1e-4
     base_channels: int = 32
     dropout: float = 0.2
+    num_workers: int = 0
+    device: str = "cuda" if torch.cuda.is_available() else "cpu"
 
 
-def _evaluate(model: SixHeadOrdinalNet, rows: list[dict[str, str]], image_size: int, batch_size: int) -> dict[str, float]:
+def _evaluate(
+    model: SixHeadOrdinalNet,
+    rows: list[dict[str, str]],
+    image_size: int,
+    batch_size: int,
+    device: str,
+    num_workers: int,
+) -> dict[str, float]:
     if not rows:
         return {"accuracy": 0.0, "mae": 0.0}
 
     dataset = ScalpManifestDataset(rows, image_size=image_size)
-    loader = DataLoader(dataset, batch_size=batch_size)
+    loader = DataLoader(dataset, batch_size=batch_size, num_workers=num_workers, pin_memory=device == "cuda")
     expected = {target_name: [] for target_name in TARGET_NAMES}
     predicted = {target_name: [] for target_name in TARGET_NAMES}
 
     model.eval()
     with torch.inference_mode():
         for images, targets in loader:
+            images = images.to(device)
             outputs = model(images)
             batch_predictions, _ = decode_batch(outputs)
             for target_name in TARGET_NAMES:
@@ -62,20 +72,36 @@ def train_model(config: TrainConfig) -> dict[str, float]:
             num_classes=4,
         )
     )
+    model.to(config.device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
     train_dataset = ScalpManifestDataset(train_rows, image_size=config.image_size)
-    train_loader = DataLoader(train_dataset, batch_size=config.batch_size, shuffle=True)
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=config.batch_size,
+        shuffle=True,
+        num_workers=config.num_workers,
+        pin_memory=config.device == "cuda",
+    )
 
     model.train()
     for _ in range(config.epochs):
         for images, targets in train_loader:
+            images = images.to(config.device)
+            targets = {name: value.to(config.device) for name, value in targets.items()}
             optimizer.zero_grad()
             outputs = model(images)
             loss = sum(ordinal_loss(outputs[target_name], targets[target_name]) for target_name in TARGET_NAMES)
             loss.backward()
             optimizer.step()
 
-    metrics = _evaluate(model, validation_rows, image_size=config.image_size, batch_size=config.batch_size)
+    metrics = _evaluate(
+        model,
+        validation_rows,
+        image_size=config.image_size,
+        batch_size=config.batch_size,
+        device=config.device,
+        num_workers=config.num_workers,
+    )
     save_artifact(
         config.artifact_dir,
         model,
