@@ -14,15 +14,18 @@ The ScalpScan backend is designed for `myhairscan.com` as a JSON-only service.
 
 Multipart form:
 
-- `image`: uploaded scalp image
+- `image`: optional single uploaded scalp image for backwards compatibility
+- `images`: one or more uploaded scalp images for multi-view analysis
 - `questionnaire_json`: optional JSON string
-- `capture_view`: optional view code like `TH`, `LH`, `RH`, `BH`
+- `capture_view`: optional single view code like `TH`, `LH`, `RH`, `BH`
+- `capture_views_json`: optional JSON array of view codes aligned to `images`
 
 Response shape:
 
-- `profile`: six severity scores `0..3`
-- `confidence`: per-target confidence `0..1`
-- `analytics`: derived summary fields
+- overall `profile`: fused six severity scores `0..3`
+- overall `confidence`: fused per-target confidence `0..1`
+- `analytics`: derived summary fields for the fused result
+- `per_view`: per-image predictions, confidence, warnings, and capture-view metadata
 - `warnings`: triage or low-confidence warnings
 - `summary`: short user-facing explanation
 
@@ -43,4 +46,4 @@ Response shape:
 
 ## `POST /v1/analyze-and-recommend`
 
-Same upload contract as `analyze`, but returns both analysis and product recommendations in one payload.
+Same upload contract as `analyze`, but returns both fused analysis and product recommendations in one payload.
