@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from apps.api.app.schemas.common import WarningMessage
@@ -23,12 +25,28 @@ class ConfidenceProfile(BaseModel):
     hair_loss: float = Field(ge=0.0, le=1.0)
 
 
+class PerViewAnalysis(BaseModel):
+    image_index: int = Field(ge=0)
+    file_name: str
+    capture_view: str | None = None
+    view_name: str | None = None
+    profile: ScalpProfile
+    confidence: ConfidenceProfile
+    analytics: dict[str, Any]
+    summary: str
+    warnings: list[WarningMessage]
+    low_confidence: bool
+    usable_for_fusion: bool
+    fusion_weight: float = Field(ge=0.0)
+
+
 class AnalysisResponse(BaseModel):
     version: str = "v1"
     model_version: str
     profile: ScalpProfile
     confidence: ConfidenceProfile
-    analytics: dict[str, float | str | int | bool]
+    analytics: dict[str, Any]
     summary: str
     warnings: list[WarningMessage]
     low_confidence: bool
+    per_view: list[PerViewAnalysis] = Field(default_factory=list)

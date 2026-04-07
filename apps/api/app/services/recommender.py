@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Any
 
 from apps.api.app.config import get_settings
 from apps.api.app.safety.policy import build_routine_guidance, build_warnings
@@ -21,6 +22,7 @@ class RecommendationService:
     def recommend(
         self,
         profile: dict[str, int],
+        questionnaire: dict[str, Any] | None = None,
         top_k: int | None = None,
         max_price: float | None = None,
     ) -> RecommendationResponse:
