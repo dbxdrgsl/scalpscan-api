@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from apps.api.app.config import get_settings
 from apps.api.app.routes import analyze as analyze_routes
+from apps.api.app.routes import clinical as clinical_routes
 from apps.api.app.routes import health as health_routes
 from apps.api.app.routes import recommend as recommend_routes
 
@@ -22,6 +23,7 @@ def create_app() -> FastAPI:
     app.include_router(health_routes.router, prefix=settings.api_prefix)
     app.include_router(analyze_routes.router, prefix=settings.api_prefix)
     app.include_router(recommend_routes.router, prefix=settings.api_prefix)
+    app.include_router(clinical_routes.router, prefix="/v2/clinical")
     return app
 
 

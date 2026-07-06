@@ -5,165 +5,134 @@ import json
 from collections import Counter
 from pathlib import Path
 from typing import Any
-from zipfile import ZipFile
 
-from ml.data.manifest.constants import (
-    TARGET_DEFINITIONS,
-    TARGET_NAMES,
-    VIEW_CODES,
-    archive_suffix_to_english,
-    extract_capture_position,
-    extract_capture_timestamp,
-    extract_image_stem,
-    extract_subject_key,
-    extract_view_code,
-    normalize_archive_stem,
+from ml.data.datasets.base import CanonicalDatasetRecord, DatasetRegistryEntry
+from ml.data.datasets.registry import (
+    build_default_registry_entry,
+    instantiate_adapter,
+    iter_enabled_registry_entries,
+    load_registry_entries,
 )
-from ml.data.metadata.indexer import build_metadata_index
+from ml.data.manifest.constants import TARGET_NAMES, VIEW_CODES
 from ml.data.splitting.grouped import assign_grouped_splits
 
 
-def _zip_kind(path: Path) -> str:
-    with ZipFile(path) as zf:
-        names = zf.namelist()
-    has_json = any(name.lower().endswith(".json") for name in names)
-    has_jpg = any(name.lower().endswith(".jpg") for name in names)
-    if has_json and not has_jpg:
-        return "label"
-    if has_jpg and not has_json:
-        return "image"
-    return "other"
+def _resolve_registry_entries(
+    data_root: Path | None = None,
+    registry_path: Path | None = None,
+) -> list[DatasetRegistryEntry]:
+    if registry_path is not None:
+        return iter_enabled_registry_entries(load_registry_entries(registry_path))
+    if data_root is None:
+        raise ValueError("Either data_root or registry_path is required.")
+    return [build_default_registry_entry(data_root)]
 
 
-def _collect_split_archives(split_dir: Path) -> tuple[dict[str, Path], dict[str, Path], Counter]:
-    label_zips: dict[str, Path] = {}
-    image_zips: dict[str, Path] = {}
-    stats = Counter()
-
-    for path in sorted(split_dir.glob("*.zip")):
-        suffix = normalize_archive_stem(path)
-        kind = _zip_kind(path)
-        if kind == "label":
-            if suffix in label_zips:
-                stats["duplicate_label_archives"] += 1
-                continue
-            label_zips[suffix] = path
-            stats["label_archives"] += 1
-        elif kind == "image":
-            if suffix in image_zips:
-                stats["duplicate_image_archives"] += 1
-                continue
-            image_zips[suffix] = path
-            stats["image_archives"] += 1
-        else:
-            stats["other_archives"] += 1
-
-    return label_zips, image_zips, stats
+def _json_dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
 
 
-def build_manifest(data_root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    metadata_index = build_metadata_index(data_root)
-    manifest_rows: dict[str, dict[str, Any]] = {}
+def _apply_proposed_splits(records: list[CanonicalDatasetRecord]) -> dict[str, str]:
+    group_ids = {f"{record.dataset_id}::{record.split_group}" for record in records}
+    assignments = assign_grouped_splits(group_ids)
+    return {record.sample_id: assignments[f"{record.dataset_id}::{record.split_group}"] for record in records}
+
+
+def _legacy_row_from_record(record: CanonicalDatasetRecord, proposed_split: str) -> dict[str, Any]:
+    primary_image = record.images[0] if record.images else {}
+    primary_descriptor = record.image_descriptors[0] if record.image_descriptors else {}
+    provenance = record.provenance
+    questionnaire = record.questionnaire
+    image_file_name = (
+        str(primary_image.get("member_name"))
+        if primary_image.get("member_name")
+        else str(primary_image.get("local_path", f"{record.sample_id}.jpg"))
+    )
+    view_code = str(primary_descriptor.get("capture_view") or provenance.get("view_code") or "")
+
+    return {
+        "dataset_id": record.dataset_id,
+        "sample_id": record.sample_id,
+        "image_file_name": image_file_name,
+        "image_stem": record.sample_id,
+        "group_id": record.patient_id,
+        "site_id": record.site_id,
+        "capture_timestamp": primary_descriptor.get("captured_at") or "",
+        "capture_position": primary_descriptor.get("capture_position") or "",
+        "view_code": view_code,
+        "view_name": VIEW_CODES.get(view_code, "unknown"),
+        "primary_image_zip": primary_image.get("archive_path", ""),
+        "primary_label_zip": provenance.get("primary_label_zip", ""),
+        "split_source_original": ((provenance.get("source_splits") or [""])[0] if provenance.get("source_splits") else ""),
+        "source_splits": _json_dumps(provenance.get("source_splits", [])),
+        "archive_memberships": _json_dumps(provenance.get("archive_memberships", [])),
+        "archive_memberships_english": _json_dumps(provenance.get("archive_memberships_english", [])),
+        "raw_targets": _json_dumps(provenance.get("raw_targets", {})),
+        "metadata_json": _json_dumps(questionnaire),
+        "gender": questionnaire.get("gender", ""),
+        "age_band": questionnaire.get("age", questionnaire.get("age_band", "")),
+        "location_code": questionnaire.get("location", record.site_id),
+        "questionnaire_answers": _json_dumps(questionnaire),
+        **record.labels,
+        "proposed_split": proposed_split,
+    }
+
+
+def build_canonical_manifest(
+    data_root: Path | None = None,
+    registry_path: Path | None = None,
+) -> tuple[list[CanonicalDatasetRecord], dict[str, Any]]:
+    registry_entries = _resolve_registry_entries(data_root=data_root, registry_path=registry_path)
+    records: list[CanonicalDatasetRecord] = []
+    dataset_summaries: dict[str, Any] = {}
+
+    for entry in registry_entries:
+        adapter = instantiate_adapter(entry)
+        dataset_records, dataset_summary = adapter.build_records()
+        records.extend(dataset_records)
+        dataset_summaries[entry.dataset_id] = dataset_summary
+
+    split_assignments = _apply_proposed_splits(records)
     summary: dict[str, Any] = {
-        "data_root": str(data_root),
-        "label_conflicts": [],
-        "missing_image_archives": [],
-        "split_stats": {},
-    }
-
-    for raw_split in ("Training", "Validation"):
-        split_dir = data_root / raw_split
-        label_zips, image_zips, split_stats = _collect_split_archives(split_dir)
-        summary["split_stats"][raw_split] = dict(split_stats)
-
-        for suffix, label_zip in label_zips.items():
-            image_zip = image_zips.get(suffix)
-            if image_zip is None:
-                summary["missing_image_archives"].append(
-                    {
-                        "split": raw_split,
-                        "label_zip": str(label_zip),
-                        "normalized_suffix": suffix,
-                    }
+        "datasets": dataset_summaries,
+        "rows": len(records),
+        "canonical_records": len(records),
+        "unique_groups": len({f"{record.dataset_id}::{record.split_group}" for record in records}),
+        "label_conflicts": [
+            item
+            for dataset_summary in dataset_summaries.values()
+            for item in dataset_summary.get("label_conflicts", [])
+        ],
+        "missing_image_archives": [
+            item
+            for dataset_summary in dataset_summaries.values()
+            for item in dataset_summary.get("missing_image_archives", [])
+        ],
+        "target_distribution": {
+            target_name: dict(
+                Counter(
+                    record.labels[target_name]
+                    for record in records
+                    if record.label_mask.get(target_name, False)
                 )
-                continue
-
-            english_suffix = archive_suffix_to_english(suffix)
-            with ZipFile(label_zip) as zf:
-                for member in zf.namelist():
-                    if not member.lower().endswith(".json"):
-                        continue
-
-                    payload = json.loads(zf.read(member).decode("utf-8-sig"))
-                    image_name = payload["image_file_name"]
-                    image_stem = extract_image_stem(image_name)
-                    labels = {target.english_name: int(payload[target.raw_field]) for target in TARGET_DEFINITIONS}
-                    raw_targets = {target.raw_field: int(payload[target.raw_field]) for target in TARGET_DEFINITIONS}
-                    metadata = metadata_index.get(image_stem, {})
-
-                    row = manifest_rows.get(image_name)
-                    if row is None:
-                        view_code = extract_view_code(image_name)
-                        manifest_rows[image_name] = {
-                            "image_file_name": image_name,
-                            "image_stem": image_stem,
-                            "group_id": extract_subject_key(image_name),
-                            "capture_timestamp": extract_capture_timestamp(image_name),
-                            "capture_position": extract_capture_position(image_name),
-                            "view_code": view_code,
-                            "view_name": VIEW_CODES.get(view_code, "unknown"),
-                            "primary_image_zip": str(image_zip),
-                            "primary_label_zip": str(label_zip),
-                            "split_source_original": raw_split.lower(),
-                            "source_splits": {raw_split.lower()},
-                            "archive_memberships": {suffix},
-                            "archive_memberships_english": {english_suffix},
-                            "raw_targets": raw_targets,
-                            "metadata_json": metadata,
-                            "gender": metadata.get("gender", ""),
-                            "age_band": metadata.get("age", ""),
-                            "location_code": metadata.get("location", ""),
-                            "questionnaire_answers": metadata,
-                            **labels,
-                        }
-                        continue
-
-                    current_labels = {name: row[name] for name in TARGET_NAMES}
-                    if current_labels != labels:
-                        summary["label_conflicts"].append(
-                            {
-                                "image_file_name": image_name,
-                                "existing": current_labels,
-                                "incoming": labels,
-                                "label_zip": str(label_zip),
-                            }
-                        )
-                        continue
-
-                    row["source_splits"].add(raw_split.lower())
-                    row["archive_memberships"].add(suffix)
-                    row["archive_memberships_english"].add(english_suffix)
-
-    assignments = assign_grouped_splits({row["group_id"] for row in manifest_rows.values()})
-    final_rows: list[dict[str, Any]] = []
-    for row in sorted(manifest_rows.values(), key=lambda item: item["image_file_name"]):
-        row["proposed_split"] = assignments[row["group_id"]]
-        row["source_splits"] = json.dumps(sorted(row["source_splits"]), ensure_ascii=False)
-        row["archive_memberships"] = json.dumps(sorted(row["archive_memberships"]), ensure_ascii=False)
-        row["archive_memberships_english"] = json.dumps(sorted(row["archive_memberships_english"]))
-        row["raw_targets"] = json.dumps(row["raw_targets"])
-        row["metadata_json"] = json.dumps(row["metadata_json"], ensure_ascii=False)
-        row["questionnaire_answers"] = json.dumps(row["questionnaire_answers"], ensure_ascii=False)
-        final_rows.append(row)
-
-    summary["rows"] = len(final_rows)
-    summary["unique_groups"] = len({row["group_id"] for row in final_rows})
-    summary["label_conflict_count"] = len(summary["label_conflicts"])
-    summary["target_distribution"] = {
-        target_name: dict(Counter(row[target_name] for row in final_rows)) for target_name in TARGET_NAMES
+            )
+            for target_name in TARGET_NAMES
+        },
+        "dataset_distribution": dict(Counter(record.dataset_id for record in records)),
+        "proposed_split_distribution": dict(Counter(split_assignments[record.sample_id] for record in records)),
     }
-    summary["proposed_split_distribution"] = dict(Counter(row["proposed_split"] for row in final_rows))
-    return final_rows, summary
+    summary["label_conflict_count"] = len(summary["label_conflicts"])
+    return records, summary
+
+
+def build_manifest(
+    data_root: Path | None = None,
+    registry_path: Path | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    records, summary = build_canonical_manifest(data_root=data_root, registry_path=registry_path)
+    split_assignments = _apply_proposed_splits(records)
+    rows = [_legacy_row_from_record(record, split_assignments[record.sample_id]) for record in records]
+    return rows, summary
 
 
 def write_manifest_csv(rows: list[dict[str, Any]], output_path: Path) -> None:
@@ -176,6 +145,19 @@ def write_manifest_csv(rows: list[dict[str, Any]], output_path: Path) -> None:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_canonical_manifest_jsonl(records: list[CanonicalDatasetRecord], output_path: Path) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    split_assignments = _apply_proposed_splits(records)
+    with output_path.open("w", encoding="utf-8", newline="\n") as handle:
+        for record in records:
+            payload = {
+                **record.to_dict(),
+                "assigned_split": split_assignments.get(record.sample_id, "train"),
+            }
+            handle.write(json.dumps(payload, ensure_ascii=False))
+            handle.write("\n")
 
 
 def write_summary_json(summary: dict[str, Any], output_path: Path) -> None:

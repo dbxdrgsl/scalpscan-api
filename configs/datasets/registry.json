@@ -1,0 +1,17 @@
+{
+  "datasets": [
+    {
+      "dataset_id": "scalp_ko_v1",
+      "adapter_class": "ml.data.datasets.scalp_ko_v1.ScalpKoreanDatasetAdapter",
+      "data_path": "${SCALPSCAN_DATA_ROOT}",
+      "enabled": true,
+      "dataset_version": "v1",
+      "label_mapping_version": "core_scalp6_v1",
+      "eligibility": [
+        "train",
+        "validation",
+        "external_holdout"
+      ]
+    }
+  ]
+}
